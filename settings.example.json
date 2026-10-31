@@ -1,0 +1,18 @@
+{
+  "targetDistance": 2000,
+  "speed": 12,
+  "startLat": 30.7468,
+  "startLon": 120.7165,
+  "routeType": "track_400",
+  "routeBearing": 45,
+  "trackBearing": 0,
+  "customWaypoints": [],
+  "customDistance": 2500,
+  "realismEnabled": true,
+  "shakeEnabled": false,
+  "cadence": 170,
+  "patchRecordEnabled": false,
+  "patchCadence": 170,
+  "patchStride": 1.05,
+  "patchSteps": 0
+}

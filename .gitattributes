@@ -1,0 +1,16 @@
+* text=auto
+
+# Windows 批处理必须保持 CRLF，否则可能跑不起来
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 脚本与网页用 LF
+*.js    text eol=lf
+*.html  text eol=lf
+*.css   text eol=lf
+*.json  text eol=lf
+*.md    text eol=lf
+
+# 二进制
+*.png binary
+*.jpg binary

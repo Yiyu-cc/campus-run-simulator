@@ -1,0 +1,25 @@
+# 运行时生成（保存上次使用的参数、含精确起点坐标，不入库）
+settings.json
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 依赖与日志
+node_modules/
+*.log
+npm-debug.log*
+
+# 备份与调试产物
+*.bak
+*.bak-*
+screen*.png
+_screen_now.png
+_window_dump.xml
+
+# 本地临时东西
+*.local.js
+tmp/

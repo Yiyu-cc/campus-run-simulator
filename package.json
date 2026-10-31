@@ -1,0 +1,21 @@
+{
+  "name": "campus-run-simulator",
+  "version": "1.1.0",
+  "description": "校园跑模拟器 - 通过 MuMu 的 mumu-cli 注入 GPS，让安卓端跑步 App 按设定路线自动跑",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [
+    "mumu",
+    "adb",
+    "gps",
+    "simulator",
+    "running"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "private": true
+}
