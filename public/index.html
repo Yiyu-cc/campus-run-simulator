@@ -142,6 +142,10 @@ input[type=range]::-webkit-slider-thumb{
 .slider-val{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px}
 .slider-val b{color:var(--text);font-variant-numeric:tabular-nums}
 
+/* 快捷配速 */
+.pace-presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.pace-presets .seg{padding:5px 10px;font-size:11.5px;border-radius:8px;font-variant-numeric:tabular-nums}
+
 /* 开关 */
 .switch{display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none;padding:9px 0}
 .switch input{display:none}
@@ -355,8 +359,19 @@ input[type=range]::-webkit-slider-thumb{
       <section class="card">
         <div class="card-h"><span class="bar"></span><h2>跑步参数</h2></div>
         <div class="field">
-          <div class="slider-val"><span>配速（速度）</span><b id="speedInfo">10.0 km/h · 06'00"/km</b></div>
-          <input type="range" id="speedSlider" min="40" max="200" step="1" value="100">
+          <div class="slider-val"><span>配速（速度）</span><b id="speedInfo">10.00 km/h · 06'00"/km</b></div>
+          <input type="range" id="speedSlider" min="400" max="3000" step="1" value="1000">
+          <div class="slider-val" style="margin:8px 0 0"><span>快捷配速（点一下直接设）</span><span>4.0 – 30.0 km/h</span></div>
+          <div class="pace-presets" id="pacePresets">
+            <button type="button" class="seg" data-pace="120" title="2'00&quot;/km · 30.0 km/h">2'00"</button>
+            <button type="button" class="seg" data-pace="150" title="2'30&quot;/km · 24.0 km/h">2'30"</button>
+            <button type="button" class="seg" data-pace="180" title="3'00&quot;/km · 20.0 km/h">3'00"</button>
+            <button type="button" class="seg" data-pace="210" title="3'30&quot;/km · 17.1 km/h">3'30"</button>
+            <button type="button" class="seg" data-pace="240" title="4'00&quot;/km · 15.0 km/h">4'00"</button>
+            <button type="button" class="seg" data-pace="270" title="4'30&quot;/km · 13.3 km/h">4'30"</button>
+            <button type="button" class="seg" data-pace="300" title="5'00&quot;/km · 12.0 km/h">5'00"</button>
+            <button type="button" class="seg" data-pace="360" title="6'00&quot;/km · 10.0 km/h">6'00"</button>
+          </div>
         </div>
         <div class="field">
           <label class="lb" for="targetDist">目标距离</label>
@@ -796,7 +811,7 @@ input[type=range]::-webkit-slider-thumb{
   function collectConfig() {
     return {
       distance: getTargetDistance(),
-      speed: Math.round(num($("speedSlider"), 100)) / 10,
+      speed: Math.round(num($("speedSlider"), 1000)) / 100,
       lat: num($("startLat"), DEFAULT_LAT),
       lon: num($("startLon"), DEFAULT_LON),
       routeType: routeType,
@@ -847,10 +862,24 @@ input[type=range]::-webkit-slider-thumb{
     $("bearingLabel").textContent = Math.round(num($("outBearing"), 45)) + "°";
   }
   function updateSpeed() {
-    const kmh = Math.round(num($("speedSlider"), 100)) / 10;
+    const kmh = Math.round(num($("speedSlider"), 1000)) / 100;
     curSpeed = kmh;
-    $("speedInfo").textContent = kmh.toFixed(1) + " km/h · " + fmtPace(3600 / kmh) + "/km";
+    $("speedInfo").textContent = kmh.toFixed(2) + " km/h · " + fmtPace(3600 / kmh) + "/km";
+    const presets = document.querySelectorAll("#pacePresets .seg");
+    for (let i = 0; i < presets.length; i++) {
+      const sec = Number(presets[i].getAttribute("data-pace"));
+      const want = Math.round((3600 / sec) * 100) / 100;
+      presets[i].classList.toggle("active", Math.abs(kmh - want) < 0.005);
+    }
     if (!isRunning) resetUI();
+  }
+
+  // 按配速（秒/公里）直接设速度：配速越短 → 速度越快
+  function setPace(sec) {
+    if (!sec || sec <= 0) return;
+    const kmh = Math.min(30, Math.max(4, Math.round((3600 / sec) * 100) / 100));
+    $("speedSlider").value = Math.round(kmh * 100);
+    updateSpeed();
   }
 
   /* ---------------- 地图 ---------------- */
@@ -1092,7 +1121,7 @@ input[type=range]::-webkit-slider-thumb{
     if (s.startLat) $("startLat").value = s.startLat;
     if (s.startLon) $("startLon").value = s.startLon;
     if (s.speed !== undefined && s.speed !== null) {
-      $("speedSlider").value = Math.round(Number(s.speed) * 10);
+      $("speedSlider").value = Math.round(Number(s.speed) * 100);
     }
     if (s.realismEnabled !== undefined) $("realismEnabled").checked = !!s.realismEnabled;
     if (s.shakeEnabled !== undefined) $("useShake").checked = !!s.shakeEnabled;
@@ -1220,6 +1249,11 @@ input[type=range]::-webkit-slider-thumb{
     });
 
     $("speedSlider").addEventListener("input", updateSpeed);
+    $("pacePresets").addEventListener("click", function (e) {
+      const b = e.target.closest(".seg");
+      if (!b) return;
+      setPace(Number(b.getAttribute("data-pace")));
+    });
     $("trackBearing").addEventListener("input", function () { updateTrackBearingLabel(); refreshPreviewSoon(); });
     $("outBearing").addEventListener("input", function () { updateBearingLabel(); refreshPreviewSoon(); });
     $("startLat").addEventListener("change", function () { refreshPreviewSoon(); });

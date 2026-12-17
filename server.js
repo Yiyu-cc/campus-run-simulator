@@ -803,6 +803,8 @@ function applySettingsPatch(d) {
         const n = Number(src[k]);
         if (isFinite(n)) simState[k] = n;
     });
+    // 速度与前端滑块保持一致：4.0 ~ 30.0 km/h（配速 15'00" ~ 2'00"/km）
+    if (isFinite(Number(simState.speed))) simState.speed = Math.min(30, Math.max(4, Number(simState.speed)));
     SETTING_BOOLS.forEach(function (k) {
         if (src[k] !== undefined && src[k] !== null) simState[k] = !!src[k];
     });
