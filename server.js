@@ -9,10 +9,12 @@ const OPEN_BROWSER = process.env.CAMPUS_NO_BROWSER !== "1";
 const UPDATE_INTERVAL = 1000;
 const PUBLIC_DIR = path.join(__dirname, "public");
 
-const MUMU_CLI = "D:\\MuMuPlayer\\nx_main\\mumu-cli.exe";
-const MUMU_ADB = "D:\\MuMuPlayer\\nx_main\\adb.exe";
-const VM_INDEX = 0;
-const ADB_SERIAL = "127.0.0.1:16384";
+// MuMu 的安装盘符 / 目录 / ADB 端口每台电脑可能不一样：启动时自动发现，也可以用环境变量覆盖
+let MUMU_CLI = "D:\\MuMuPlayer\\nx_main\\mumu-cli.exe";
+let MUMU_ADB = "D:\\MuMuPlayer\\nx_main\\adb.exe";
+let MUMU_SOURCE = "";
+let VM_INDEX = "0";
+let ADB_SERIAL = process.env.MUMU_ADB_SERIAL || "127.0.0.1:16384";
 let connected = false;
 let deviceName = null, devicePlatform = null;
 // MuMu GPS calibration offsets
@@ -22,26 +24,162 @@ const CODON_PKG = "com.codoon.gps";
 const CODON_DB = "/data/data/com.codoon.gps/databases/Sports.db";
 
 
+/* ---------------- MuMu 自动发现：安装路径 / ADB 端口 / 实例 ---------------- */
+function _isFile(p) {
+    try { return !!p && fs.statSync(p).isFile(); } catch (e) { return false; }
+}
+
+// 看某个目录（或它的 nx_main 子目录）里有没有 mumu-cli.exe
+function _mumuIn(dir) {
+    var dirs = [dir, path.join(dir, "nx_main")];
+    for (var i = 0; i < dirs.length; i++) {
+        var cli = path.join(dirs[i], "mumu-cli.exe");
+        if (_isFile(cli)) {
+            var adb = path.join(dirs[i], "adb.exe");
+            if (!_isFile(adb)) adb = cli.replace(/mumu-cli\.exe$/i, "adb.exe");
+            return { dir: dirs[i], cli: cli, adb: adb };
+        }
+    }
+    return null;
+}
+
+// 在一个目录里往下找：本层 → 直接子目录 → 名字像 MuMu / Netease 的孙目录
+function _scanDirForMuMu(dir) {
+    var hit = _mumuIn(dir);
+    if (hit) return hit;
+    var entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return null; }
+    for (var i = 0; i < entries.length; i++) {
+        if (!entries[i].isDirectory()) continue;
+        var child = path.join(dir, entries[i].name);
+        var h = _mumuIn(child);
+        if (h) return h;
+        if (/mumu|netease|网易/i.test(entries[i].name)) {
+            var subs;
+            try { subs = fs.readdirSync(child, { withFileTypes: true }); } catch (e2) { continue; }
+            for (var k = 0; k < subs.length; k++) {
+                if (!subs[k].isDirectory()) continue;
+                var h2 = _mumuIn(path.join(child, subs[k].name));
+                if (h2) return h2;
+            }
+        }
+    }
+    return null;
+}
+
+// 模拟器 / MuMu 后台服务正在运行时，直接从进程的可执行文件路径推出安装目录
+function _mumuFromProcess() {
+    try {
+        var ps = "Get-CimInstance Win32_Process -Filter \"Name like 'MuMu%'\" | Select-Object -First 1 -ExpandProperty ExecutablePath";
+        var out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps],
+            { encoding: "utf8", timeout: 12000, windowsHide: true });
+        var exe = String(out || "").trim().split(/\r?\n/)[0];
+        if (exe && _isFile(exe)) {
+            var d = path.dirname(exe);
+            var hit = _mumuIn(d) || _mumuIn(path.dirname(d));
+            if (hit) { hit.source = "运行中的 MuMu 进程"; return hit; }
+        }
+    } catch (e) {}
+    return null;
+}
+
+// 依次尝试：环境变量 → 常见安装位置 → 运行中的 MuMu 进程 → 各盘符自动扫描
+function detectMuMu() {
+    if (process.env.MUMU_CLI && _isFile(process.env.MUMU_CLI)) {
+        var d = path.dirname(process.env.MUMU_CLI);
+        var a = process.env.MUMU_ADB && _isFile(process.env.MUMU_ADB) ? process.env.MUMU_ADB : path.join(d, "adb.exe");
+        return { dir: d, cli: process.env.MUMU_CLI, adb: a, source: "环境变量 MUMU_CLI" };
+    }
+    if (process.env.MUMU_HOME) {
+        var h = _mumuIn(process.env.MUMU_HOME);
+        if (h) { h.source = "环境变量 MUMU_HOME"; return h; }
+    }
+    var guess = [
+        "D:\\MuMuPlayer", "C:\\MuMuPlayer", "E:\\MuMuPlayer", "F:\\MuMuPlayer",
+        "C:\\Program Files\\Netease\\MuMuPlayer", "C:\\Program Files (x86)\\Netease\\MuMuPlayer",
+        "C:\\Program Files\\Netease\\MuMuPlayer-12.0", "C:\\Program Files (x86)\\Netease\\MuMuPlayer-12.0",
+        "D:\\Program Files\\Netease\\MuMuPlayer", "C:\\Program Files\\MuMuPlayer"
+    ];
+    for (var i = 0; i < guess.length; i++) {
+        var g = _mumuIn(guess[i]);
+        if (g) { g.source = "常见安装位置"; return g; }
+    }
+    var fromProc = _mumuFromProcess();
+    if (fromProc) return fromProc;
+    for (var c = 67; c <= 90; c++) {                    // C: ~ Z:
+        var root = String.fromCharCode(c) + ":\\";
+        var entries;
+        try { if (!fs.existsSync(root)) continue; entries = fs.readdirSync(root, { withFileTypes: true }); } catch (e) { continue; }
+        for (var k = 0; k < entries.length; k++) {
+            if (!entries[k].isDirectory()) continue;
+            var hit = _scanDirForMuMu(path.join(root, entries[k].name));
+            if (hit) { hit.source = "自动扫描 " + root; return hit; }
+        }
+    }
+    return null;
+}
+
+function initMuMuPaths() {
+    var f = detectMuMu();
+    if (f) {
+        MUMU_CLI = f.cli;
+        MUMU_ADB = f.adb;
+        MUMU_SOURCE = f.source || "自动发现";
+    }
+}
+
+// 读出 mumu-cli info 的所有实例，优先选已经在运行的那台（多开时也能连上）
+function _pickMuMuInstance() {
+    var raw = execFileSync(MUMU_CLI, ["info", "--vmindex", "all"], { encoding: "utf8", timeout: 8000 });
+    var j = JSON.parse(raw);
+    var list = [];
+    if (Array.isArray(j)) {
+        j.forEach(function (x, i) { if (x && typeof x === "object") list.push({ idx: String(x.index !== undefined ? x.index : i), info: x }); });
+    } else if (j && typeof j === "object") {
+        if (j.player_state) list.push({ idx: String(j.index !== undefined ? j.index : VM_INDEX), info: j });
+        else Object.keys(j).forEach(function (k) {
+            if (j[k] && typeof j[k] === "object") list.push({ idx: String(j[k].index !== undefined ? j[k].index : k), info: j[k] });
+        });
+    }
+    var started = list.filter(function (x) { return x.info.player_state === "start_finished"; });
+    started.sort(function (a, b) { return Number(a.idx) - Number(b.idx); });
+    if (started.length) return started[0];
+    if (!list.length) return null;
+    for (var i = 0; i < list.length; i++) if (String(list[i].idx) === String(VM_INDEX)) return list[i];
+    return list[0];
+}
+
 function connectDevice(quiet) {
     var wasConnected = connected;
     var wasName = deviceName;
-    try {
-        const r = execSync('"' + MUMU_CLI + '" info --vmindex ' + VM_INDEX, { encoding: "utf8", timeout: 5000 });
-        const info = JSON.parse(r);
-        if (info.player_state === "start_finished") {
-            execSync('"' + MUMU_ADB + '" connect ' + ADB_SERIAL, { timeout: 5000 });
-            connected = true;
-            deviceName = info.name || "MuMu";
-            devicePlatform = "Android " + (info.android_version || "?");
-            if (!wasConnected) {
-                broadcast({ type: "connection", connected: true, device: deviceName, platform: devicePlatform });
-                log("INFO", "已连接MuMu: " + deviceName + " (" + devicePlatform + ")");
+    if (!_isFile(MUMU_CLI)) {
+        if (!quiet || wasConnected) log("ERROR", "找不到 mumu-cli.exe：本工具需要新版 MuMu 模拟器（安装目录 nx_main 里带 mumu-cli.exe）。已自动搜索各盘符，如装在非常规位置请设环境变量 MUMU_HOME 指向 MuMu 安装目录后重启服务");
+    } else {
+        try {
+            var picked = _pickMuMuInstance();
+            var info = picked ? picked.info : null;
+            if (info && info.player_state === "start_finished") {
+                VM_INDEX = String(picked.idx);
+                // 端口用 mumu-cli 返回的 adb_host_ip / adb_port（不同电脑、多开实例端口可能不是 16384）
+                if (info.adb_host_ip && info.adb_port) ADB_SERIAL = String(info.adb_host_ip) + ":" + Number(info.adb_port);
+                try {
+                    execFileSync(MUMU_ADB, ["connect", ADB_SERIAL], { encoding: "utf8", timeout: 8000 });
+                } catch (eAdb) {
+                    log("WARN", "adb connect " + ADB_SERIAL + " 失败: " + String((eAdb && eAdb.message) || eAdb).split("\n")[0]);
+                }
+                connected = true;
+                deviceName = info.name || "MuMu";
+                devicePlatform = "Android " + (info.android_version || "?");
+                if (!wasConnected) {
+                    broadcast({ type: "connection", connected: true, device: deviceName, platform: devicePlatform });
+                    log("INFO", "已连接MuMu: " + deviceName + " (" + devicePlatform + "，实例 #" + VM_INDEX + "，ADB " + ADB_SERIAL + ")");
+                }
+                return true;
             }
-            return true;
+            if (!quiet) log("WARN", "MuMu 未处于运行状态（player_state=" + (info ? info.player_state : "unknown") + "），请先启动模拟器");
+        } catch (e) {
+            if (!quiet || wasConnected) log("ERROR", "读取 MuMu 状态失败: " + String((e && e.message) || e).split("\n")[0] + "（mumu-cli: " + MUMU_CLI + "）");
         }
-        if (!quiet) log("WARN", "MuMu 未处于运行状态（player_state=" + (info.player_state || "unknown") + "），请先启动模拟器");
-    } catch (e) {
-        if (!quiet || wasConnected) log("ERROR", "未找到 MuMu 模拟器（请确认已安装，或 mumu-cli 路径是否正确）");
     }
     connected = false;
     deviceName = null;
@@ -1100,6 +1238,7 @@ server.on("error", function(err) {
     process.exit(1);
 });
 
+initMuMuPaths();
 connectDevice();
 checkAutoTimeOnStart();
 
@@ -1117,5 +1256,6 @@ server.listen(PORT, HOST, function() {
     console.log("\n========================================");
     console.log("  校园跑模拟器 (MuMu版)");
     console.log("  http://" + HOST + ":" + PORT);
+    console.log("  mumu-cli: " + MUMU_CLI + (MUMU_SOURCE ? "  [" + MUMU_SOURCE + "]" : "  （未找到，可设 MUMU_HOME 环境变量）"));
     console.log("========================================\n");
 });

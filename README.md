@@ -22,16 +22,19 @@
 | --- | --- |
 | Node.js | 18 及以上（实测 24.18.0） |
 | MuMu 模拟器 | 12 / 15 均可；想用改时间、改咕咚数据需要开启 **ROOT 权限** |
-| mumu-cli / adb | MuMu 安装目录自带，程序里以常量写死了路径 |
+| mumu-cli / adb | MuMu 安装目录自带；程序启动时会自动查找（环境变量 / 常见安装位置 / 运行中的 MuMu 进程 / 各盘符扫描），也可手动指定 |
 | 浏览器 | Chrome / Edge 等现代浏览器 |
 
-把 `server.js` 顶部的路径常量改成自己的安装位置：
+正常情况下**不用改任何路径**：只要本机装着新版 MuMu 模拟器（安装目录里有 `nx_main\mumu-cli.exe`），启动后会自动找到它，并从 `mumu-cli info` 里读取当前正在运行的实例和它的 ADB 端口（不再是写死的 16384）。
 
-```js
-const MUMU_CLI  = "D:\\MuMuPlayer\\nx_main\\mumu-cli.exe";
-const MUMU_ADB  = "D:\\MuMuPlayer\\nx_main\\adb.exe";
-const VM_INDEX  = 0;
-const ADB_SERIAL = "127.0.0.1:16384";
+如果装在非常规位置、或想手动指定，可以用环境变量覆盖：
+
+```powershell
+$env:MUMU_HOME = "E:\Games\MuMuPlayer"          # MuMu 安装目录（含 nx_main 的那一层）
+# 或者更精确：
+$env:MUMU_CLI  = "E:\Games\MuMuPlayer\nx_main\mumu-cli.exe"
+$env:MUMU_ADB  = "E:\Games\MuMuPlayer\nx_main\adb.exe"
+$env:MUMU_ADB_SERIAL = "127.0.0.1:16384"        # 一般不设，程序会用 mumu-cli 报告的端口
 ```
 
 ## 快速开始
@@ -84,9 +87,14 @@ const ADB_SERIAL = "127.0.0.1:16384";
 | `PORT` | `3000` | 监听端口 |
 | `CAMPUS_HOST` | `127.0.0.1` | 监听地址，改成 `0.0.0.0` 才会对局域网开放 |
 | `CAMPUS_NO_BROWSER` | — | 设为 `1` 时启动后不自动打开浏览器 |
+| `MUMU_HOME` | 自动查找 | MuMu 安装目录（含 `nx_main` 的那一层），装在非常规位置时用 |
+| `MUMU_CLI` | 自动查找 | 直接指定 `mumu-cli.exe` 的完整路径（优先级最高） |
+| `MUMU_ADB` | 同目录 `adb.exe` | 直接指定 `adb.exe` 的完整路径 |
+| `MUMU_ADB_SERIAL` | mumu-cli 报告的端口 | 强制指定 adb 序列号，如 `127.0.0.1:16384` |
 
 ## 常见问题
 
+- **另一台电脑上显示「连接不到模拟器」**：旧版代码把 `D:\MuMuPlayer\nx_main\...` 和 ADB 端口 `16384` 写死了。现在程序启动时会自动查找 mumu-cli（常见安装位置 → 运行中的 MuMu 进程 → 各盘符扫描），并从 `mumu-cli info` 读取正在运行的实例号和 ADB 端口，一般装上新版 MuMu 就能直接用。如果还连不上：① 确认 MuMu 安装目录的 `nx_main` 里有 `mumu-cli.exe`（很老的 MuMu 12 没有，需更新到新版）；② 用环境变量 `MUMU_HOME` 指一下安装目录再重启；③ 看黑色窗口里 `mumu-cli:` 那一行的路径对不对、有没有红色报错。
 - **地图整块空白**：检查 `public/vendor/leaflet/` 是否完整；底图是高德瓦片，需要能上网。
 - **咕咚不计距离**：先看顶栏状态灯是不是「咕咚跑步中」；不是的话回咕咚点开始跑步再来。
 - **改时间 / 改步数失败**：模拟器 ROOT 没开。MuMu 设置 → 其他 → ROOT 权限，开启后重启模拟器。
