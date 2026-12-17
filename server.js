@@ -22,6 +22,9 @@ const CALIB_LAT = 0.0040;
 const CALIB_LON = 0.0107;
 const CODON_PKG = "com.codoon.gps";
 const CODON_DB = "/data/data/com.codoon.gps/databases/Sports.db";
+// 实测（2026-12）：配速快于 2'30"/km（24 km/h）时，咕咚会大幅抽稀轨迹点（12~24 秒才记 1 个点），
+// 轨迹会变成折线、里程只记到约 60%；<=24 km/h 时采样正常。注入间隔（1s / 500ms）不影响结果。
+const CODON_SAFE_KMH = 24;
 
 
 /* ---------------- MuMu 自动发现：安装路径 / ADB 端口 / 实例 ---------------- */
@@ -782,6 +785,9 @@ function startRunning() {
     const startPos = getPositionOnRoute(0);
     var wgs = gcj02ToWgs84(startPos.lat, startPos.lon); injectGPS(wgs.lat + CALIB_LAT, wgs.lon + CALIB_LON);
     log("INFO", "开始跑步 - 目标: " + (targetDistance / 1000).toFixed(1) + "km, 速度: " + speedKmh + "km/h");
+    if (speedKmh > CODON_SAFE_KMH) {
+        log("WARN", "速度 " + speedKmh + " km/h 快于 24 km/h（2'30\"/km）：实测咕咚会抽点（12~24 秒才记 1 个点），轨迹会变成折线且里程偏少");
+    }
 
     timerId = setInterval(function() {
         if (!running) return;
